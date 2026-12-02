@@ -146,8 +146,8 @@ pub(crate) fn spawn_lcd_driver(lcd_command_channel_rx:Receiver<LcdCommand>) {
             loop {
                 if let Ok(cmd) = lcd_command_channel_rx.recv().await {
                     match cmd {
-                        LcdCommand::SetText(l1,l2) => {
-                            match lcd.set_text(l1,l2).await {
+                        LcdCommand::SetText(msg) => {
+                            match lcd.set_text(msg).await {
                                 Ok(_x) => {},
                                 Err(_x) => {
                                     println!("LCD set text error");

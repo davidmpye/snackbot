@@ -188,11 +188,9 @@ impl App {
 
         let message_generator = MessageGenerator::new();
         //Get a random welcome message.
-        let (message_l1, message_l2) = message_generator.get_welcome_message();
         let _ = lcd_channel.send_blocking(LcdCommand::SetText(
-            String::from(message_l1),
-            String::from(message_l2),
-        ));
+            String::from(message_generator.get_welcome_message()
+        )));
 
         Self {
             state: AppState::Idle,
@@ -400,11 +398,10 @@ impl App {
         match self.state {
             AppState::Idle => {
                 //Display idle message
-                let (msg_l1, msg_l2) = self.message_generator.get_welcome_message();
                 let _ = self.lcd_channel.send_blocking(LcdCommand::SetText(
-                    String::from(msg_l1),
-                    String::from(msg_l2),
-                ));
+                    String::from(
+                        self.message_generator.get_welcome_message()
+                )));
 
                 //In this state, we should be showing the select item widgetstack 'page'
                 self.stack.set_visible_child(
@@ -444,8 +441,7 @@ impl App {
                 let balance_due = self.amount_due - self.credit;
 
                 let _ = self.lcd_channel.send_blocking(LcdCommand::SetText(
-                    String::from(PAY_MESSAGE_L1),
-                    format!("{}.{:02}", balance_due / 100, balance_due % 100),
+                    format!("Please pay:\not{}.{:02}", balance_due / 100, balance_due % 100),
                 ));
 
                 self.stack.set_visible_child(
@@ -486,11 +482,9 @@ impl App {
                 );
 
                 //Display a thank you message
-                let (message_l1, message_l2) = self.message_generator.get_thankyou_message();
                 let _ = self.lcd_channel.send_blocking(LcdCommand::SetText(
-                    String::from(message_l1),
-                    String::from(message_l2),
-                ));
+                    String::from(self.message_generator.get_thankyou_message()
+                )));
 
                 //Queue a message to leave this state after 5 seconds
                 let ch = self.event_channel_tx.clone();
