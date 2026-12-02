@@ -10,24 +10,23 @@ impl MessageGenerator {
         Self {
             welcome_messages :vec![
                 "sudo buy snack",
-                "404: Snack missing
-                Please insert GBP",
-                "Buy snacks. Build stuff.",
-                "One does not simply\nwalk past snacks.",
-                "Your lack of snacks\ndisturbs me.",
-                "Resistance is futile.\nInsert GBP.",
-                "These aren't the\nsnacks you're after.",
-                "Do. Or do not.\nBuy snacks. There is no try."    
+                "404: Snack\nmissing, please\ninsert GBP",
+                "Buy snacks.\nBuild stuff.",
+                "One does not\nsimply walk past\nsnacks.",
+                "Your lack of\nsnacks disturbs\nme.",
+                "Resistance is \nfutile.\nInsert GBP.",
+                "These aren't the\nsnacks you are\nlooking for",
+                "Do. Or do not.\nBuy snacks.\nThere is no try."    
             ],
             thankyou_messages : vec![
-                "Thank you.\nLive long and prosper.",
-                "Make it so.\nTransaction complete.",
-                "Transaction complete.\nAchievement unlocked!",
+                "Thank you.\nLive long and\nprosper.",
+                "Make it so.\nSale complete.",
+                "Sale complete.\nAchievement\nunlocked!",
                 "+10 XP\n+1 Snack",
-                "Much appreciated.\nVery snack. Wow.",
+                "Much appreciated\nVery snack. Wow.",
                 "200: Snack found",
                 "Server fund +1",
-                "Snack. Hack. Repeat.",
+                "Snack.\nHack.\nRepeat.",
             ],
         }
     }   
