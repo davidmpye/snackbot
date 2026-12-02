@@ -8,9 +8,10 @@ use keyboard_icd::{SetBacklight, SetText};
 
 use std::convert::Infallible;
 
+use heapless::String as HeaplessString;
 
 pub enum LcdCommand {
-    SetText(String, String),
+    SetText(String),
     SetBackLight(bool),
 }
 
@@ -65,18 +66,14 @@ impl LcdDriver {
 
     pub async fn set_text(
         &mut self,
-        line1: String,
-        line2: String,
+        message: String
     ) -> Result<(), LcdClientError<Infallible>> {
-        let mut l1_copy = line1;
-        l1_copy.truncate(32);
-        let mut l2_copy = line2;
-        l2_copy.truncate(32);
-
-        //Trailing whitespace stripped off at remote end
-        let l1: [u8; 32] = format!("{: <32}", l1_copy).as_bytes().try_into().unwrap();
-        let l2: [u8; 32] = format!("{: <32}", l2_copy).as_bytes().try_into().unwrap();
-        let _res = self.driver.send_resp::<SetText>(&([l1, l2])).await?;
-        Ok(())
+        if let Ok(msg) = HeaplessString::<256>::try_from(message.as_str()) {
+            let _res = self.driver.send_resp::<SetText>(&msg).await?;
+            Ok(())
+        }
+        else {
+                Ok(())
+        }
     }
 }
