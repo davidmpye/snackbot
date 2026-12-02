@@ -266,7 +266,7 @@ async fn i2c_task(interface: I2C0, scl: PIN_17, sda: PIN_16) {
             match select(BACKLIGHT_SETTING.wait(), DISPLAY_TEXT.wait()).await {
                 Either::First(backlight)=> {
                     let _ = lcd.backlight( 
-                        if (backlight) {lcd_lcm1602_i2c::Backlight::On} else {lcd_lcm1602_i2c::Backlight::Off}
+                        if backlight {lcd_lcm1602_i2c::Backlight::On} else {lcd_lcm1602_i2c::Backlight::Off}
                     );
                 },
                 Either::Second(text)=> {
