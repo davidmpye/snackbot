@@ -15,7 +15,7 @@ impl MessageGenerator {
                 "One does not\nsimply walk past\nsnacks.",
                 "Your lack of\nsnacks disturbs\nme.",
                 "Resistance is \nfutile.\nInsert GBP.",
-                "These aren't the\nsnacks you are\nlooking for",
+                "These are not\nthe snacks you\nare looking for",
                 "Do. Or do not.\nBuy snacks.\nThere is no try."    
             ],
             thankyou_messages : vec![
@@ -23,10 +23,16 @@ impl MessageGenerator {
                 "Make it so.\nSale complete.",
                 "Sale complete.\nAchievement\nunlocked!",
                 "+10 XP\n+1 Snack",
-                "Much appreciated\nVery snack. Wow.",
+                "Very snack. Wow.",
                 "200: Snack found",
                 "Server fund +1",
                 "Snack.\nHack.\nRepeat.",
+                "May the snacks\nbe with you",
+                "You have\nchosen wisely",
+                "Live long\nand snack",
+                "SNACK.EXE\nrunning",
+                "Resistance\nis delicious",
+                "One small\nsnack for man",
             ],
         }
     }   
