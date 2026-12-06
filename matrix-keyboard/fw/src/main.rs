@@ -339,7 +339,6 @@ async fn scroll_display<I: I2c, D: DelayNs>(lcd: &mut Lcd<'_, I, D>, context: &m
             if index >= lines.len() {
                 //Whole message now displayed - clear LCD, wait 2 scroll interval periods then restart.
                 let _ = lcd.clear();
-
                 context.next_line_to_display_index = 0;
                 context.next_scroll_instant = Instant::now() + SCROLL_INTERVAL * 2;
                 return;
@@ -364,9 +363,9 @@ async fn scroll_display<I: I2c, D: DelayNs>(lcd: &mut Lcd<'_, I, D>, context: &m
             context.next_scroll_instant = Instant::now() + delay;
         }
         None => {
-            //There was no valid message, so set the timer to an hour
+            //There was no valid message, so set the timer to a day
             //If a new message arrives, we will set the timer correctly there.
-            context.next_scroll_instant = Instant::now() + Duration::from_secs(60 * 60);
+            context.next_scroll_instant = Instant::now() + Duration::from_secs(86400);
         }
     };
 }
