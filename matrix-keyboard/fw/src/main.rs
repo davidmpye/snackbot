@@ -1,6 +1,6 @@
 #![no_std]
 #![no_main]
-use defmt::{info, warn, error, panic};
+use defmt::{error, info, warn};
 use embedded_hal_1::delay::DelayNs;
 use embedded_hal_1::i2c::I2c;
 
@@ -10,7 +10,7 @@ use static_cell::{ConstStaticCell, StaticCell};
 
 use embassy_executor::Spawner;
 
-use embassy_sync::{signal::Signal, blocking_mutex::raw::ThreadModeRawMutex};
+use embassy_sync::{blocking_mutex::raw::ThreadModeRawMutex, signal::Signal};
 use embassy_time::{Delay, Duration, Timer};
 
 use embassy_usb::class::hid::{
@@ -19,22 +19,30 @@ use embassy_usb::class::hid::{
 use embassy_usb::control::OutResponse;
 use embassy_usb::{Config as UsbConfig, Handler, UsbDevice};
 
+use embassy_futures::select::{select3, Either3};
 use embassy_rp::bind_interrupts;
 use embassy_rp::gpio::{AnyPin, Input, Level, Output, Pin, Pull};
 use embassy_rp::i2c::{self, Config, InterruptHandler};
 use embassy_rp::peripherals::{I2C0, PIN_16, PIN_17, USB};
 use embassy_rp::usb;
 use embassy_rp::usb::{Driver as UsbDriver, InterruptHandler as UsbInterruptHandler};
-use embassy_futures::select::{select, Either};
 use usbd_hid::descriptor::{KeyboardReport, SerializedDescriptor};
+
+use core::str::FromStr;
+
+use embassy_time::Instant;
 
 use lcd_lcm1602_i2c::sync_lcd::Lcd;
 
-use heapless::String;
+use heapless::{String, Vec};
 //NB if we use second core, this mutex is not suitable
 static DISPLAY_TEXT: Signal<ThreadModeRawMutex, String<256>> = Signal::new();
 static BACKLIGHT_SETTING: Signal<ThreadModeRawMutex, bool> = Signal::new();
-static LCD_ROW_LENGTH: usize = 16;
+
+const SCROLL_INTERVAL: Duration = Duration::from_millis(1000);
+const MAX_LINE_LEN:usize = 16;
+const MAX_LINES:usize = 10;
+
 
 use postcard_rpc::{
     define_dispatch,
@@ -49,8 +57,7 @@ use postcard_rpc::{
 };
 
 use keyboard_icd::{
-    ServiceModeTopic, SetBacklight, SetText,
-    ENDPOINT_LIST, TOPICS_IN_LIST, TOPICS_OUT_LIST,
+    ServiceModeTopic, SetBacklight, SetText, ENDPOINT_LIST, TOPICS_IN_LIST, TOPICS_OUT_LIST,
 };
 
 use {defmt_rtt as _, panic_probe as _};
@@ -200,7 +207,6 @@ async fn main(spawner: Spawner) {
     loop {
         let _ = server.run().await;
     }
-
 }
 
 #[embassy_executor::task]
@@ -210,11 +216,15 @@ async fn servicemode_switch_task(service_mode_pin: AnyPin, sender: Sender<AppTx>
     loop {
         async_input.wait_for_low().await;
         //Send signal service mode enabled
-        let _ = sender.publish::<ServiceModeTopic>(msg_count.into(), &true).await;
+        let _ = sender
+            .publish::<ServiceModeTopic>(msg_count.into(), &true)
+            .await;
         msg_count = msg_count.wrapping_add(1);
         async_input.wait_for_high().await;
         //Send signal service mode DISABLED
-        let _ = sender.publish::<ServiceModeTopic>(msg_count.into(), &false).await;
+        let _ = sender
+            .publish::<ServiceModeTopic>(msg_count.into(), &false)
+            .await;
         msg_count = msg_count.wrapping_add(1);
     }
 }
@@ -243,15 +253,18 @@ fn set_text(_context: &mut Context, _header: VarHeader, rqst: String<256>) {
     DISPLAY_TEXT.signal(rqst);
 }
 
+struct ScrollContext {
+    pub message: Option<Vec<String<MAX_LINE_LEN>, MAX_LINES>>,
+    pub next_line_to_display_index: usize,
+    pub next_scroll_instant: Instant,
+}
 
 #[embassy_executor::task]
 async fn i2c_task(interface: I2C0, scl: PIN_17, sda: PIN_16) {
     //Initialise the I2C0 peripheral on GPIO16(SDA) and GPIO17(SCL)
     let mut i2c = i2c::I2c::new_async(interface, scl, sda, Irqs, Config::default());
-    let mut delay = Delay;
 
-    //Try to find the LCD
-    if let Ok(mut lcd) = Lcd::new(&mut i2c, &mut delay)
+    if let Ok(mut lcd) = Lcd::new(&mut i2c, &mut Delay)
         .with_address(0x27)
         .with_cursor_on(false)
         .with_rows(2)
@@ -261,17 +274,57 @@ async fn i2c_task(interface: I2C0, scl: PIN_17, sda: PIN_16) {
         let _ = lcd.backlight(lcd_lcm1602_i2c::Backlight::On);
         let _ = lcd.clear();
 
-        
+        //Initialise scroll context
+        let mut scroll_context = ScrollContext {
+            message: None,
+            next_line_to_display_index: 0,
+            next_scroll_instant: Instant::MIN,
+        };
+
+        //Function main loop, awaiting a new message/backlight setting, or a timeout (used to trigger scroll)
         loop {
-            match select(BACKLIGHT_SETTING.wait(), DISPLAY_TEXT.wait()).await {
-                Either::First(backlight)=> {
-                    let _ = lcd.backlight( 
-                        if backlight {lcd_lcm1602_i2c::Backlight::On} else {lcd_lcm1602_i2c::Backlight::Off}
-                    );
-                },
-                Either::Second(text)=> {
-                    display_text(text, &mut lcd).await;
-                },
+            match select3(
+                DISPLAY_TEXT.wait(),
+                BACKLIGHT_SETTING.wait(),
+                Timer::at(scroll_context.next_scroll_instant),
+            )
+            .await
+            {
+                Either3::First(msg) => {
+                    //New message arrived, set up the context
+                    match msg.len() {
+                        0 => {
+                            scroll_context.message = None;
+                        }
+                        _ => {
+                            scroll_context.next_line_to_display_index = 0;
+                            //Split the message into lines
+                            let mut lines: Vec<String<MAX_LINE_LEN>, MAX_LINES> = Vec::new();
+                            for maybe_line in msg.split('\n') {
+                                if let Ok(line) = String::from_str(maybe_line) {
+                                    if lines.push(line).is_err() {
+                                        error!("Unable to store line in context");
+                                    }
+                                } else {
+                                    error!("Invalid string passed in message");
+                                }
+                            }
+                            scroll_context.message = Some(lines);
+                        }
+                    }
+                    //Trigger an immediate update on the next select3
+                    scroll_context.next_scroll_instant = Instant::now();
+                }
+                Either3::Second(setting) => {
+                    let _ = lcd.backlight(if setting {
+                        lcd_lcm1602_i2c::Backlight::On
+                    } else {
+                        lcd_lcm1602_i2c::Backlight::Off
+                    });
+                }
+                Either3::Third(_) => {
+                    scroll_display(&mut lcd, &mut scroll_context).await;
+                }
             }
         }
     } else {
@@ -279,53 +332,56 @@ async fn i2c_task(interface: I2C0, scl: PIN_17, sda: PIN_16) {
     }
 }
 
-async fn display_text<I: I2c, D: DelayNs>(text: String<256>, lcd: &mut Lcd<'_, I, D>) {
-    //If there are multiple lines, these will be vertically scrolled across the display
-    //and the display will be cleared at the end.
-    let scroll_interval = Duration::from_secs(1);
-    let blank_interval = Duration::from_secs(5);
-
-    let mut last_line: Option<&str> = None;
-    let mut row = 0u8;
-
-    let _ = lcd.clear();
-
-    let lines = text.split('\n');
-    for line in lines {
-        match row {
-            0 => {
-                // First line: top row
-                let _ = lcd.set_cursor(0, 0);
-                let _ = lcd.write_str(line);
-                row = 1;
-            }
-            1 => {
-                // Second line: bottom row, no scrolling
-                let _ = lcd.set_cursor(1, 0);
-                let _ = lcd.write_str(line);
-                last_line = Some(line);
-                row = 2;
-            }
-            _ => {
-                // Scroll previous bottom line up, write new line below
-                Timer::after(scroll_interval).await;
+async fn scroll_display<I: I2c, D: DelayNs>(lcd: &mut Lcd<'_, I, D>, context: &mut ScrollContext) {
+    match context.message {
+        Some(ref lines) => {
+            let index = context.next_line_to_display_index;
+            if index >= lines.len() {
+                //Whole message now displayed - clear LCD, wait 2 scroll interval periods then restart.
                 let _ = lcd.clear();
 
-                if let Some(previous) = last_line {
-                    let _ = lcd.set_cursor(0, 0);
-                    let _ = lcd.write_str(previous);
-                }
-
-                let _ = lcd.set_cursor(1, 0);
-                let _ = lcd.write_str(line);
-
-                last_line = Some(line);
+                context.next_line_to_display_index = 0;
+                context.next_scroll_instant = Instant::now() + SCROLL_INTERVAL * 2;
+                return;
             }
+
+            //Get next two lines to display
+            let top_line = lines[index].as_str();
+            let bottom_line = lines.get(index + 1).map(|s| s.as_str()).unwrap_or("");
+            display_lines(lcd, top_line, bottom_line).await;
+
+            // Advance by the number of lines displayed.
+            //Yes, if we only displayed 1 line, we have advanced two places, but it doesn't matter.
+            context.next_line_to_display_index += 2;
+
+            // First display gets a longer initial delay.
+            let delay = if index == 0 {
+                SCROLL_INTERVAL * 2
+            } else {
+                SCROLL_INTERVAL
+            };
+
+            context.next_scroll_instant = Instant::now() + delay;
         }
-    }
+        None => {
+            //There was no valid message, so set the timer to an hour
+            //If a new message arrives, we will set the timer correctly there.
+            context.next_scroll_instant = Instant::now() + Duration::from_secs(60 * 60);
+        }
+    };
+}
 
-    Timer::after(blank_interval).await;
+async fn display_lines<I: I2c, D: DelayNs>(
+    lcd: &mut Lcd<'_, I, D>,
+    top_line: &str,
+    bottom_line: &str,
+) {
+    let _ = lcd.clear();
 
+    let _ = lcd.set_cursor(0, 0);
+    let _ = lcd.write_str(top_line);
+    let _ = lcd.set_cursor(1, 0);
+    let _ = lcd.write_str(bottom_line);
 }
 
 #[embassy_executor::task]
