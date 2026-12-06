@@ -30,7 +30,7 @@ impl MessageGenerator {
                 "May the snacks\nbe with you",
                 "You have\nchosen wisely",
                 "Live long\nand snack",
-                "SNACK.EXE\nrunning",
+                "SNACK.EXE\nloaded",
                 "Resistance\nis delicious",
                 "One small\nsnack for man",
             ],
