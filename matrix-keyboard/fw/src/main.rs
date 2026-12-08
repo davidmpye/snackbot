@@ -39,7 +39,7 @@ use heapless::{String, Vec};
 static DISPLAY_TEXT: Signal<ThreadModeRawMutex, String<256>> = Signal::new();
 static BACKLIGHT_SETTING: Signal<ThreadModeRawMutex, bool> = Signal::new();
 
-const SCROLL_INTERVAL: Duration = Duration::from_millis(1000);
+const SCROLL_INTERVAL: Duration = Duration::from_millis(750);
 const MAX_LINE_LEN:usize = 16;
 const MAX_LINES:usize = 10;
 
@@ -323,6 +323,7 @@ async fn i2c_task(interface: I2C0, scl: PIN_17, sda: PIN_16) {
                     });
                 }
                 Either3::Third(_) => {
+                    //Scroll timer fired
                     scroll_display(&mut lcd, &mut scroll_context).await;
                 }
             }
@@ -336,37 +337,57 @@ async fn scroll_display<I: I2c, D: DelayNs>(lcd: &mut Lcd<'_, I, D>, context: &m
     match context.message {
         Some(ref lines) => {
             let index = context.next_line_to_display_index;
-            if index >= lines.len() {
-                //Whole message now displayed - clear LCD, wait 2 scroll interval periods then restart.
-                let _ = lcd.clear();
 
-                context.next_line_to_display_index = 0;
-                context.next_scroll_instant = Instant::now() + SCROLL_INTERVAL * 2;
+            let top_line: &str;
+            let bottom_line: &str;
+
+            //If message is 1 or 2 lines long, just display it all without any scroll functionality
+            if lines.len() < 3 {
+                top_line =  lines.get(0).map(|s| s.as_str()).unwrap_or("");
+                bottom_line = lines.get(1).map(|s| s.as_str()).unwrap_or("");
+                 //Scroll interval into far future.
+                context.next_scroll_instant = Instant::now() + Duration::from_secs(86400);
+                display_lines(lcd, top_line, bottom_line).await;
                 return;
             }
-
-            //Get next two lines to display
-            let top_line = lines[index].as_str();
-            let bottom_line = lines.get(index + 1).map(|s| s.as_str()).unwrap_or("");
+            if index > lines.len() {
+                //All of message has been displayed. 
+                //Blank screen, wait 2 scroll intervals and start again.
+                let _ = lcd.clear();
+                context.next_scroll_instant = Instant::now() + SCROLL_INTERVAL * 2;
+                context.next_line_to_display_index = 0;
+                return;
+            }
+            //Ongoing scrolling required
+            if index < lines.len() {
+                if index == 0 {
+                    //If we are right at the start of the message, then just display the first line at the top.
+                    top_line = lines[0].as_str();
+                    bottom_line = "";
+                }
+                else {
+                    //Standard scrolling - move last line up, new line on bototm line.
+                    top_line = lines[index-1].as_str();
+                    bottom_line = lines[index].as_str();
+                }
+                //Advance line index and set standard scroll interval
+                context.next_line_to_display_index += 1 ;
+                context.next_scroll_instant = Instant::now() + SCROLL_INTERVAL;
+            }
+            else { 
+                //index == line.len()
+                //All of message is now displayed, but we need to scroll the last line to the top.
+                top_line = lines[index-1].as_str();
+                bottom_line = "";
+                context.next_line_to_display_index += 1 ;
+                context.next_scroll_instant = Instant::now() + SCROLL_INTERVAL;
+            }
             display_lines(lcd, top_line, bottom_line).await;
-
-            // Advance by the number of lines displayed.
-            //Yes, if we only displayed 1 line, we have advanced two places, but it doesn't matter.
-            context.next_line_to_display_index += 2;
-
-            // First display gets a longer initial delay.
-            let delay = if index == 0 {
-                SCROLL_INTERVAL * 2
-            } else {
-                SCROLL_INTERVAL
-            };
-
-            context.next_scroll_instant = Instant::now() + delay;
         }
         None => {
-            //There was no valid message, so set the timer to an hour
+            //There was no valid message, so set the timer to a day
             //If a new message arrives, we will set the timer correctly there.
-            context.next_scroll_instant = Instant::now() + Duration::from_secs(60 * 60);
+            context.next_scroll_instant = Instant::now() + Duration::from_secs(86400);
         }
     };
 }
