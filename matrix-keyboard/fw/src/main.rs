@@ -39,7 +39,7 @@ use heapless::{String, Vec};
 static DISPLAY_TEXT: Signal<ThreadModeRawMutex, String<256>> = Signal::new();
 static BACKLIGHT_SETTING: Signal<ThreadModeRawMutex, bool> = Signal::new();
 
-const SCROLL_INTERVAL: Duration = Duration::from_millis(1000);
+const SCROLL_INTERVAL: Duration = Duration::from_millis(750);
 const MAX_LINE_LEN:usize = 16;
 const MAX_LINES:usize = 10;
 
@@ -323,6 +323,7 @@ async fn i2c_task(interface: I2C0, scl: PIN_17, sda: PIN_16) {
                     });
                 }
                 Either3::Third(_) => {
+                    //Scroll timer fired
                     scroll_display(&mut lcd, &mut scroll_context).await;
                 }
             }
@@ -337,30 +338,44 @@ async fn scroll_display<I: I2c, D: DelayNs>(lcd: &mut Lcd<'_, I, D>, context: &m
         Some(ref lines) => {
             let index = context.next_line_to_display_index;
             if index >= lines.len() {
-                //Whole message now displayed - clear LCD, wait 2 scroll interval periods then restart.
-                let _ = lcd.clear();
-                context.next_line_to_display_index = 0;
-                context.next_scroll_instant = Instant::now() + SCROLL_INTERVAL * 2;
+                //All of message has now been displayed
+                if lines.len() > 2 {
+                    //If this is a scrollable message (ie greater than 2 lines)
+                    //and we've hit the end, clear the screen and prepare to scroll again.
+                    let _ = lcd.clear();
+                    context.next_line_to_display_index = 0;
+                    context.next_scroll_instant = Instant::now() + SCROLL_INTERVAL * 2;
+                }
+                else {
+                    //Otherwise put scroll interval into far future.
+                    context.next_scroll_instant = Instant::now() + Duration::from_secs(86400);
+                }
                 return;
+            }   
+        
+            let top_line: &str;
+            let bottom_line: &str;
+
+            if index == 0 {
+                //Display both lines at once
+                top_line = lines[index].as_str();
+                bottom_line = lines.get(index + 1).map(|s| s.as_str()).unwrap_or("");
+                //If bottom line was blank, we've only displayed one line and advanced by 2, but it will trigger EOM OK
+                context.next_line_to_display_index += 2;
+
+                //Longer pause before beginning scrolling
+                context.next_scroll_instant = Instant::now() + SCROLL_INTERVAL*3;
             }
-
-            //Get next two lines to display
-            let top_line = lines[index].as_str();
-            let bottom_line = lines.get(index + 1).map(|s| s.as_str()).unwrap_or("");
+            else {
+                //Scroll previous line to top, and bring in new bottom line
+                top_line = lines[index - 1].as_str();
+                bottom_line = lines[index].as_str();
+                //If we are scrolling, we'll have displayed one line this iteration
+                context.next_line_to_display_index += 1;
+                context.next_scroll_instant = Instant::now() + SCROLL_INTERVAL;
+            }
+            //Write lines to display
             display_lines(lcd, top_line, bottom_line).await;
-
-            // Advance by the number of lines displayed.
-            //Yes, if we only displayed 1 line, we have advanced two places, but it doesn't matter.
-            context.next_line_to_display_index += 2;
-
-            // First display gets a longer initial delay.
-            let delay = if index == 0 {
-                SCROLL_INTERVAL * 2
-            } else {
-                SCROLL_INTERVAL
-            };
-
-            context.next_scroll_instant = Instant::now() + delay;
         }
         None => {
             //There was no valid message, so set the timer to a day
