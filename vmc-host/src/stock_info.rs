@@ -104,8 +104,8 @@ pub fn get_stock_item(row:char, col:char) -> Option<StockItem> {
                     Some(StockItem { 
                         row,
                         col,
-                        name: String::from("M&amp;M Peanut"),
-                        price: 119,
+                        name: String::from("Reeses\nNutrageous"),
+                        price: 139,
                     })
                 },
                 '3' => {
@@ -120,8 +120,8 @@ pub fn get_stock_item(row:char, col:char) -> Option<StockItem> {
                     Some(StockItem { 
                         row,
                         col,
-                        name: String::from("Reeses\nNutrageous"),
-                        price: 139,
+                        name: String::from("M&amp;M Peanut"),
+                        price: 119,
                     })
                 },
                 '5' => {
@@ -129,7 +129,7 @@ pub fn get_stock_item(row:char, col:char) -> Option<StockItem> {
                         row,
                         col,
                         name: String::from("Maltesers"),
-                        price: 75,
+                        price: 89,
                     })
                 },
                 '6' => {
