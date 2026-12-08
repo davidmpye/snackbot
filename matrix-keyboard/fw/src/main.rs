@@ -337,44 +337,51 @@ async fn scroll_display<I: I2c, D: DelayNs>(lcd: &mut Lcd<'_, I, D>, context: &m
     match context.message {
         Some(ref lines) => {
             let index = context.next_line_to_display_index;
-            if index >= lines.len() {
-                //All of message has now been displayed
-                if lines.len() > 2 {
-                    //If this is a scrollable message (ie greater than 2 lines)
-                    //and we've hit the end, clear the screen and prepare to scroll again.
-                    let _ = lcd.clear();
-                    context.next_line_to_display_index = 0;
-                    context.next_scroll_instant = Instant::now() + SCROLL_INTERVAL * 2;
-                }
-                else {
-                    //Otherwise put scroll interval into far future.
-                    context.next_scroll_instant = Instant::now() + Duration::from_secs(86400);
-                }
-                return;
-            }   
-        
+
             let top_line: &str;
             let bottom_line: &str;
 
-            if index == 0 {
-                //Display both lines at once
-                top_line = lines[index].as_str();
-                bottom_line = lines.get(index + 1).map(|s| s.as_str()).unwrap_or("");
-                //If bottom line was blank, we've only displayed one line and advanced by 2, but it will trigger EOM OK
-                context.next_line_to_display_index += 2;
-
-                //Longer pause before beginning scrolling
-                context.next_scroll_instant = Instant::now() + SCROLL_INTERVAL*3;
+            //If message is 1 or 2 lines long, just display it all without any scroll functionality
+            if lines.len() < 3 {
+                top_line =  lines.get(0).map(|s| s.as_str()).unwrap_or("");
+                bottom_line = lines.get(1).map(|s| s.as_str()).unwrap_or("");
+                 //Scroll interval into far future.
+                context.next_scroll_instant = Instant::now() + Duration::from_secs(86400);
+                display_lines(lcd, top_line, bottom_line).await;
+                return;
             }
-            else {
-                //Scroll previous line to top, and bring in new bottom line
-                top_line = lines[index - 1].as_str();
-                bottom_line = lines[index].as_str();
-                //If we are scrolling, we'll have displayed one line this iteration
-                context.next_line_to_display_index += 1;
+            if index > lines.len() {
+                //All of message has been displayed. 
+                //Blank screen, wait 2 scroll intervals and start again.
+                let _ = lcd.clear();
+                context.next_scroll_instant = Instant::now() + SCROLL_INTERVAL * 2;
+                context.next_line_to_display_index = 0;
+                return;
+            }
+            //Ongoing scrolling required
+            if index < lines.len() {
+                if index == 0 {
+                    //If we are right at the start of the message, then just display the first line at the top.
+                    top_line = lines[0].as_str();
+                    bottom_line = "";
+                }
+                else {
+                    //Standard scrolling - move last line up, new line on bototm line.
+                    top_line = lines[index-1].as_str();
+                    bottom_line = lines[index].as_str();
+                }
+                //Advance line index and set standard scroll interval
+                context.next_line_to_display_index += 1 ;
                 context.next_scroll_instant = Instant::now() + SCROLL_INTERVAL;
             }
-            //Write lines to display
+            else { 
+                //index == line.len()
+                //All of message is now displayed, but we need to scroll the last line to the top.
+                top_line = lines[index-1].as_str();
+                bottom_line = "";
+                context.next_line_to_display_index += 1 ;
+                context.next_scroll_instant = Instant::now() + SCROLL_INTERVAL;
+            }
             display_lines(lcd, top_line, bottom_line).await;
         }
         None => {
