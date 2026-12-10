@@ -352,9 +352,8 @@ async fn scroll_display<I: I2c, D: DelayNs>(lcd: &mut Lcd<'_, I, D>, context: &m
             }
             if index > lines.len() {
                 //All of message has been displayed. 
-                //Blank screen, wait 2 scroll intervals and start again.
+                //Blank screen
                 let _ = lcd.clear();
-                context.next_scroll_instant = Instant::now() + SCROLL_INTERVAL * 2;
                 context.next_line_to_display_index = 0;
                 return;
             }
@@ -362,8 +361,8 @@ async fn scroll_display<I: I2c, D: DelayNs>(lcd: &mut Lcd<'_, I, D>, context: &m
             if index < lines.len() {
                 if index == 0 {
                     //If we are right at the start of the message, then just display the first line at the top.
-                    top_line = lines[0].as_str();
-                    bottom_line = "";
+                    top_line = "";
+                    bottom_line = lines[0].as_str();
                 }
                 else {
                     //Standard scrolling - move last line up, new line on bototm line.
@@ -372,7 +371,6 @@ async fn scroll_display<I: I2c, D: DelayNs>(lcd: &mut Lcd<'_, I, D>, context: &m
                 }
                 //Advance line index and set standard scroll interval
                 context.next_line_to_display_index += 1 ;
-                context.next_scroll_instant = Instant::now() + SCROLL_INTERVAL;
             }
             else { 
                 //index == line.len()
@@ -380,9 +378,9 @@ async fn scroll_display<I: I2c, D: DelayNs>(lcd: &mut Lcd<'_, I, D>, context: &m
                 top_line = lines[index-1].as_str();
                 bottom_line = "";
                 context.next_line_to_display_index += 1 ;
-                context.next_scroll_instant = Instant::now() + SCROLL_INTERVAL;
             }
             display_lines(lcd, top_line, bottom_line).await;
+            context.next_scroll_instant = Instant::now() + SCROLL_INTERVAL;
         }
         None => {
             //There was no valid message, so set the timer to a day
